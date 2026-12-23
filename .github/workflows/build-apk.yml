@@ -24,11 +24,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Build original 3D website
         run: |
-          npm ci
+          npm install
           npm run build
           test -s THE_OCEAN_TERMINUS.html
 
@@ -58,8 +57,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Compile APK
-        run: |
-          gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
