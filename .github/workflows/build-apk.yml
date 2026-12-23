@@ -17,47 +17,49 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Inspect repository
-        run: |
-          echo "===== Repository files ====="
-          find . -maxdepth 4 -type f | sort | head -200
-
-          echo "===== Searching package.json ====="
-          PROJECT_FILE=$(find . -type f \
-            -name package.json \
-            -not -path '*/node_modules/*' \
-            -print -quit)
-
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "::error::没有找到 package.json，请重新上传完整源代码 ZIP 解压后的内容"
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
-          echo "Found project: $PROJECT_DIR"
-
-          if [ ! -f "$PROJECT_DIR/build.mjs" ]; then
-            echo "::error::找到了 package.json，但缺少 build.mjs"
-            exit 1
-          fi
-
-          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "::error::缺少 Android app/build.gradle.kts"
-            exit 1
-          fi
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
+      - name: Extract Android project ZIP
+        run: |
+          echo "检查 ZIP 文件"
+          ls -lh *.zip
+
+          mkdir -p extracted
+          unzip -q OceanTerminus-Android-APK-Project.zip -d extracted
+
+          echo "搜索项目文件"
+          PROJECT_FILE=$(find extracted -type f \
+            -name package.json \
+            -not -path '*/node_modules/*' \
+            -print -quit)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "::error::ZIP 中没有找到 package.json"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
+          if [ ! -f "$PROJECT_DIR/build.mjs" ]; then
+            echo "::error::缺少 build.mjs"
+            exit 1
+          fi
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "::error::缺少 Android 工程文件"
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "找到项目：$PROJECT_DIR"
+
       - name: Build 3D website
-        working-directory: .
         run: |
           cd "$PROJECT_DIR"
-          npm install
+          npm ci
           npm run build
           test -s THE_OCEAN_TERMINUS.html
 
@@ -76,7 +78,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install SDK
+      - name: Install Android SDK
         run: |
           sdkmanager "platform-tools" \
             "platforms;android-35" \
@@ -96,5 +98,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: OceanTerminus-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          path: extracted/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
