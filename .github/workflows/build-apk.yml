@@ -4,63 +4,70 @@ name: Build The Ocean Terminus APK
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Locate project directory
-        id: locate
+      - name: Inspect repository
         run: |
-          PROJECT_DIR=$(find . -type f -name package.json \
-            -not -path '*/node_modules/*' \
-            -print -quit | xargs dirname)
+          echo "===== Repository files ====="
+          find . -maxdepth 4 -type f | sort | head -200
 
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: package.json not found"
-            find . -maxdepth 3 -type f | head -100
+          echo "===== Searching package.json ====="
+          PROJECT_FILE=$(find . -type f \
+            -name package.json \
+            -not -path '*/node_modules/*' \
+            -print -quit)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "::error::没有找到 package.json，请重新上传完整源代码 ZIP 解压后的内容"
             exit 1
           fi
 
-          echo "Project directory: $PROJECT_DIR"
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "Found project: $PROJECT_DIR"
+
+          if [ ! -f "$PROJECT_DIR/build.mjs" ]; then
+            echo "::error::找到了 package.json，但缺少 build.mjs"
+            exit 1
+          fi
 
           if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERROR: Android project files not found"
+            echo "::error::缺少 Android app/build.gradle.kts"
             exit 1
           fi
 
-          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Build original 3D website
-        working-directory: ${{ steps.locate.outputs.project_dir }}
+      - name: Build 3D website
+        working-directory: .
         run: |
+          cd "$PROJECT_DIR"
           npm install
           npm run build
           test -s THE_OCEAN_TERMINUS.html
 
-      - name: Copy website into Android assets
-        working-directory: ${{ steps.locate.outputs.project_dir }}
+      - name: Prepare Android assets
         run: |
-          mkdir -p app/src/main/assets
-          cp THE_OCEAN_TERMINUS.html app/src/main/assets/index.html
+          mkdir -p "$PROJECT_DIR/app/src/main/assets"
+          cp "$PROJECT_DIR/THE_OCEAN_TERMINUS.html" \
+             "$PROJECT_DIR/app/src/main/assets/index.html"
 
-      - name: Set up Java 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -69,7 +76,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK
+      - name: Install SDK
         run: |
           sdkmanager "platform-tools" \
             "platforms;android-35" \
@@ -81,13 +88,13 @@ jobs:
           gradle-version: '8.9'
 
       - name: Compile APK
-        working-directory: ${{ steps.locate.outputs.project_dir }}
         run: |
+          cd "$PROJECT_DIR"
           gradle --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: OceanTerminus-APK
-          path: ${{ steps.locate.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
